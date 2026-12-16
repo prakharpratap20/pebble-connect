@@ -1,0 +1,9 @@
+# Build output
+build/
+
+# Personal health data, logs and the local command inbox — never commit
+data/
+logs/
+control/
+
+.DS_Store
