@@ -146,6 +146,14 @@ final class BLEManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     @Published var stepsUpdated: Date?
     /// When the step count last went up (the band pushes a count on every step).
     @Published var lastStepAt: Date?
+
+    // Move reminders (see MoveReminder.swift)
+    @Published var remindersEnabled = !UserDefaults.standard.bool(forKey: "remindersOff") {
+        didSet { UserDefaults.standard.set(!remindersEnabled, forKey: "remindersOff") }
+    }
+    var reminderTimer: Timer?
+    var lastReminderAt: Date?
+    var readySince: Date?
     @Published var lastHeartbeat: Date?
     private var liveTimers: [Timer] = []
     private var lastHRLog = Date.distantPast
@@ -162,6 +170,7 @@ final class BLEManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         central = CBCentralManager(delegate: self, queue: .main)
         startCommandInbox()
         LoginItem.ensureRegistered { [weak self] in self?.addLog($0) }
+        setupMoveReminders()
     }
 
     private func openLogFile() {
@@ -633,6 +642,7 @@ final class BLEManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             }
             if qcWrite != nil, qcNotify != nil {
                 qcReady = true
+                readySince = Date()
                 addLog("Watch protocol detected (QC Wireless) — controls enabled")
             }
         }

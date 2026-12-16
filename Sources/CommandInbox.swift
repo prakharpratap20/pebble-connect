@@ -7,6 +7,7 @@ import Foundation
 /// Commands:
 ///   connect                 (re)connect to PBL Qore_EB01 and wait until it is ready
 ///   scan
+///   reminder on|off|test     move reminders
 ///   sync                    download stored history now
 ///   battery | steps | time | find | subscribe-all
 ///   hr start|stop           live heart rate
@@ -65,6 +66,12 @@ extension BLEManager {
                 waitUntilReady(Array(rest), deadline: Date().addingTimeInterval(90))
                 return
             case "scan": startScan()
+            case "reminder":
+                switch arg {
+                case "test": notify(title: "Time to move", body: "Test reminder from Pebble Connect.")
+                case "off": remindersEnabled = false
+                default: remindersEnabled = true
+                }
             case "sync": startHistorySync()
             case "battery": requestBattery()
             case "steps": requestSteps()

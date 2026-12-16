@@ -88,6 +88,13 @@ struct DetailView: View {
             .frame(maxWidth: .infinity)
 
             HStack {
+                Button(ble.remindersEnabled ? "Reminders" : "Reminders off",
+                       systemImage: ble.remindersEnabled ? "figure.walk.motion" : "figure.stand") {
+                    ble.remindersEnabled.toggle()
+                }
+                .help(ble.remindersEnabled ? "Move reminders on: notify after 60 min without steps (not 11 PM–7 AM). Click to turn off."
+                                           : "Move reminders off. Click to turn on.")
+                .foregroundStyle(ble.remindersEnabled ? Color.primary : Color.secondary)
                 Button("Find band", systemImage: "bell.and.waves.left.and.right") { ble.findWatch() }
                     .disabled(!ble.qcReady)
                 Button("Log", systemImage: "list.bullet.rectangle") { openWindow(id: "log") }
