@@ -153,7 +153,7 @@ struct MetricsView: View {
 
     private func batteryTile(_ now: Date) -> some View {
         let est = ble.battery == nil ? nil : BatteryEstimator.estimate(ble.batteryReadings, now: now)
-        let value = est.map { String(format: "%.2f", $0.value) } ?? ble.battery.map { "\($0)" }
+        let value = ble.battery.map { "\($0)" }
         let note: String
         if let est {
             let left = est.hoursLeft.map { h in h >= 1 ? "\(Int(h))h \(Int(h * 60) % 60)m" : "\(Int(h * 60))m" } ?? ""
@@ -165,7 +165,7 @@ struct MetricsView: View {
         }
         return tile("Battery", ble.charging == true ? "battery.100.bolt" : "battery.75", .primary,
                     value, "%", note: note) {
-            ProgressView(value: est?.value ?? Double(ble.battery ?? 0), total: 100)
+            ProgressView(value: Double(ble.battery ?? 0), total: 100)
                 .tint((ble.battery ?? 100) <= 20 ? .red : .green)
                 .padding(.horizontal, 16)
         }

@@ -90,45 +90,59 @@ struct HistoryView: View {
     // MARK: Cards
 
     private var heartRateCard: some View {
-        let bpms = data.heartRate.map(\.bpm)
+        let pts = smoothedHR
+        let bpms = pts.map(\.bpm)
         let summary = bpms.isEmpty ? ""
             : "avg \(bpms.reduce(0, +) / bpms.count) · min \(bpms.min()!) · max \(bpms.max()!) bpm"
-        let live = smoothedLive
-        let logged = data.heartRate.filter { $0.source != "live" }
-        return card("Heart rate", "heart.fill", .red, summary, empty: data.heartRate.isEmpty) {
+        let lo = Double(((bpms.min() ?? 60) - 5) / 10 * 10), hi = Double(((bpms.max() ?? 100) + 14) / 10 * 10)
+        let single = Set(Dictionary(grouping: pts, by: \.source).filter { $0.value.count == 1 }.keys)
+        return card("Heart rate", "heart.fill", .red, summary, empty: pts.isEmpty) {
             Chart {
-                ForEach(live) { p in
+                ForEach(pts) { p in
+                    AreaMark(x: .value("Time", p.date), yStart: .value("Base", lo), yEnd: .value("BPM", Double(p.bpm)),
+                             series: .value("Segment", p.source))
+                        .foregroundStyle(.linearGradient(colors: [.red.opacity(0.3), .red.opacity(0.02)],
+                                                         startPoint: .top, endPoint: .bottom))
+                        .interpolationMethod(.monotone)
                     LineMark(x: .value("Time", p.date), y: .value("BPM", p.bpm),
                              series: .value("Segment", p.source))
-                        .foregroundStyle(.red.opacity(0.6))
-                        .interpolationMethod(.monotone)
-                }
-                ForEach(logged) { p in
-                    PointMark(x: .value("Time", p.date), y: .value("BPM", p.bpm))
                         .foregroundStyle(.red)
+                        .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                        .interpolationMethod(.monotone)
+                    if single.contains(p.source) {
+                        PointMark(x: .value("Time", p.date), y: .value("BPM", p.bpm))
+                            .foregroundStyle(.red).symbolSize(20)
+                    }
                 }
             }
             .chartXScale(domain: xDomain)
-            .chartYScale(domain: .automatic(includesZero: false))
+            .chartYScale(domain: lo...hi)
             .chartXAxis { hourAxis }
         }
     }
 
-    /// Live per-minute readings averaged into 5-minute blocks; gaps over 15 minutes break the line.
-    private var smoothedLive: [HistoryStore.HRPoint] {
-        let live = data.heartRate.filter { $0.source == "live" }
-        let buckets = Dictionary(grouping: live) { p in
-            Int(p.date.timeIntervalSince1970) / 300 * 300
+    /// Every reading (live and band-logged) as one series: 10-minute medians, then a 3-point
+    /// median across neighbours to drop one-off spikes. Gaps over 40 minutes break the line.
+    private var smoothedHR: [HistoryStore.HRPoint] {
+        func median(_ v: [Int]) -> Int { let s = v.sorted(); return s[s.count / 2] }
+        let buckets = Dictionary(grouping: data.heartRate.filter { (30...220).contains($0.bpm) }) {
+            Int($0.date.timeIntervalSince1970) / 600 * 600
+        }
+        var segments: [[(t: Int, bpm: Int)]] = []
+        var lastT: Int?
+        for t in buckets.keys.sorted() {
+            if lastT == nil || t - lastT! > 2400 { segments.append([]) }
+            lastT = t
+            segments[segments.count - 1].append((t, median(buckets[t]!.map(\.bpm))))
         }
         var out: [HistoryStore.HRPoint] = []
-        var segment = 0
-        var lastStart: Int?
-        for start in buckets.keys.sorted() {
-            if let l = lastStart, start - l > 900 { segment += 1 }
-            lastStart = start
-            let vals = buckets[start]!.map(\.bpm)
-            out.append(.init(date: Date(timeIntervalSince1970: TimeInterval(start + 150)),
-                             bpm: vals.reduce(0, +) / vals.count, source: "live-\(segment)"))
+        for (n, seg) in segments.enumerated() {
+            for (i, p) in seg.enumerated() {
+                let bpm = seg.count < 3 ? p.bpm
+                    : median([seg[max(i - 1, 0)].bpm, p.bpm, seg[min(i + 1, seg.count - 1)].bpm])
+                out.append(.init(date: Date(timeIntervalSince1970: TimeInterval(p.t + 300)),
+                                 bpm: bpm, source: "seg-\(n)"))
+            }
         }
         return out
     }
@@ -170,35 +184,49 @@ struct HistoryView: View {
             : "\(asleep / 60)h \(asleep % 60)m asleep"
         return card("Sleep (night before)", "bed.double.fill", .indigo, summary,
                     empty: data.sleep.isEmpty, emptyText: "No sleep recorded for this night") {
-            Chart(data.sleep) { s in
-                BarMark(xStart: .value("Start", s.start), xEnd: .value("End", s.end),
-                        y: .value("Stage", Self.stageName(s.stage)))
-                    .foregroundStyle(by: .value("Stage", Self.stageName(s.stage)))
+            sleepChart
+            .padding(.top, 6)
+        }
+    }
+
+    private static let stageLabels = ["Deep", "Light", "REM", "Awake"]
+
+    private var sleepDomain: ClosedRange<Date> {
+        guard let first = data.sleep.first, let last = data.sleep.last else { return day...day }
+        return first.start...last.end
+    }
+
+    private func sleepBar(_ s: HistoryStore.SleepStage) -> some ChartContent {
+        let lo = Double(Self.stageRow(s.stage)) - 0.35
+        return RectangleMark(xStart: .value("Start", s.start), xEnd: .value("End", s.end),
+                             yStart: .value("Row", lo), yEnd: .value("Row", lo + 0.7))
+            .foregroundStyle(Self.stageColor(s.stage))
+    }
+
+    private var sleepChart: some View {
+        Chart(data.sleep) { s in sleepBar(s) }
+            .chartYScale(domain: -0.5...3.5)
+            .chartYAxis {
+                AxisMarks(position: .leading, values: [0.0, 1.0, 2.0, 3.0]) { (v: AxisValue) in
+                    AxisValueLabel { Text(Self.stageLabels[Int(v.as(Double.self) ?? 0)]) }
+                }
             }
-            .chartForegroundStyleScale([
-                "Awake": Color.orange, "REM": Color.cyan, "Light": Color.indigo.opacity(0.6), "Deep": Color.indigo,
-            ])
-            .chartYScale(domain: ["Awake", "REM", "Light", "Deep"])
-            .chartYAxis { AxisMarks(position: .leading) }
+            .chartXScale(domain: sleepDomain)
             .chartXAxis {
-                AxisMarks(values: .stride(by: .hour, count: 3)) { _ in
+                AxisMarks(values: .stride(by: .hour, count: 1)) { _ in
                     AxisGridLine()
                     AxisValueLabel(format: .dateTime.hour())
                 }
             }
             .chartLegend(.hidden)
-            .padding(.top, 6)
-        }
     }
 
-    static func stageName(_ s: Int) -> String {
-        switch s {
-        case 2: return "Light"
-        case 3: return "Deep"
-        case 4: return "REM"
-        case 5: return "Awake"
-        default: return "Stage \(s)"
-        }
+    static func stageRow(_ s: Int) -> Int {
+        switch s { case 3: return 0; case 2: return 1; case 4: return 2; default: return 3 }
+    }
+
+    static func stageColor(_ s: Int) -> Color {
+        switch s { case 3: return .indigo; case 2: return .indigo.opacity(0.55); case 4: return .cyan; default: return .orange }
     }
 
     private var hourAxis: some AxisContent {
