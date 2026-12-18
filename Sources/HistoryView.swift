@@ -178,47 +178,102 @@ struct HistoryView: View {
         }
     }
 
-    private var sleepCard: some View {
-        let asleep = data.sleep.filter { $0.stage != 5 }.reduce(0) { $0 + $1.minutes }
-        let summary = data.sleep.isEmpty ? ""
-            : "\(asleep / 60)h \(asleep % 60)m asleep"
-        return card("Sleep (night before)", "bed.double.fill", .indigo, summary,
-                    empty: data.sleep.isEmpty, emptyText: "No sleep recorded for this night") {
-            sleepChart
-            .padding(.top, 6)
+    /// One night's totals, from its stages (stage 5 = awake).
+    struct NightSummary {
+        let bed: Date, wake: Date
+        let deep: Int, light: Int, rem: Int, awake: Int
+        var asleep: Int { deep + light + rem }
+        init?(_ stages: [HistoryStore.SleepStage]) {
+            guard let f = stages.first, let l = stages.last else { return nil }
+            bed = f.start; wake = l.end
+            func sum(_ k: Int) -> Int { stages.filter { $0.stage == k }.reduce(0) { $0 + $1.minutes } }
+            deep = sum(3); light = sum(2); rem = sum(4); awake = sum(5)
         }
     }
 
-    private static let stageLabels = ["Deep", "Light", "REM", "Awake"]
-
-    private var sleepDomain: ClosedRange<Date> {
-        guard let first = data.sleep.first, let last = data.sleep.last else { return day...day }
-        return first.start...last.end
+    /// Every stored night, oldest first. A night is the noon-to-noon window it ends in.
+    private var allNights: [NightSummary] {
+        let end = cal.startOfDay(for: Date()).addingTimeInterval(36 * 3600)
+        let stages = HistoryStore.shared.sleep(in: DateInterval(start: end.addingTimeInterval(-60 * 86400), end: end))
+        let byNight = Dictionary(grouping: stages) { cal.startOfDay(for: $0.start.addingTimeInterval(12 * 3600)) }
+        return byNight.keys.sorted().compactMap { NightSummary(byNight[$0]!) }
     }
 
-    private func sleepBar(_ s: HistoryStore.SleepStage) -> some ChartContent {
-        let lo = Double(Self.stageRow(s.stage)) - 0.35
-        return RectangleMark(xStart: .value("Start", s.start), xEnd: .value("End", s.end),
-                             yStart: .value("Row", lo), yEnd: .value("Row", lo + 0.7))
-            .foregroundStyle(Self.stageColor(s.stage))
+    private var sleepCard: some View {
+        let night = NightSummary(data.sleep)
+        let nights = allNights
+        let title = dayOffset == 0 ? "Last night" : "Night before \(label(for: dayOffset).lowercased())"
+        return card("Sleep", "bed.double.fill", .indigo, "", empty: false) {
+            HStack(alignment: .top, spacing: 0) {
+                if let night {
+                    sleepColumn(title, total: night.asleep, times: "\(Self.clock(night.bed)) – \(Self.clock(night.wake))",
+                                deep: night.deep, light: night.light, rem: night.rem, awake: night.awake)
+                } else {
+                    emptyColumn(title, "No sleep recorded")
+                }
+                Divider().padding(.horizontal, 14)
+                if nights.isEmpty {
+                    emptyColumn("Average", "No nights yet")
+                } else {
+                    averageColumn(nights)
+                }
+            }
+            .padding(.top, 4)
+        }
     }
 
-    private var sleepChart: some View {
-        Chart(data.sleep) { s in sleepBar(s) }
-            .chartYScale(domain: -0.5...3.5)
-            .chartYAxis {
-                AxisMarks(position: .leading, values: [0.0, 1.0, 2.0, 3.0]) { (v: AxisValue) in
-                    AxisValueLabel { Text(Self.stageLabels[Int(v.as(Double.self) ?? 0)]) }
+    private func averageColumn(_ nights: [NightSummary]) -> some View {
+        let n = nights.count
+        func avg(_ k: KeyPath<NightSummary, Int>) -> Int { (nights.reduce(0) { $0 + $1[keyPath: k] } + n / 2) / n }
+        return sleepColumn("Average · \(n) night\(n == 1 ? "" : "s")", total: avg(\.asleep),
+                           times: "\(Self.avgClock(nights.map(\.bed))) – \(Self.avgClock(nights.map(\.wake)))",
+                           deep: avg(\.deep), light: avg(\.light), rem: avg(\.rem), awake: avg(\.awake))
+    }
+
+    private func sleepColumn(_ title: String, total: Int, times: String,
+                             deep: Int, light: Int, rem: Int, awake: Int) -> some View {
+        let all = max(1, deep + light + rem + awake)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(Self.hm(total)).font(.title2.bold()).monospacedDigit()
+            Text(times).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            Spacer(minLength: 4)
+            ForEach([(3, "Deep", deep), (2, "Light", light), (4, "REM", rem), (5, "Awake", awake)], id: \.0) { k, name, m in
+                HStack(spacing: 6) {
+                    Circle().fill(Self.stageColor(k)).frame(width: 7, height: 7)
+                    Text(name).font(.caption)
+                    Spacer()
+                    Text(Self.hm(m)).font(.caption).monospacedDigit()
+                    Text("\(Int((Double(m) * 100 / Double(all)).rounded()))%").font(.caption).foregroundStyle(.secondary)
+                        .monospacedDigit().frame(width: 32, alignment: .trailing)
                 }
             }
-            .chartXScale(domain: sleepDomain)
-            .chartXAxis {
-                AxisMarks(values: .stride(by: .hour, count: 1)) { _ in
-                    AxisGridLine()
-                    AxisValueLabel(format: .dateTime.hour())
-                }
-            }
-            .chartLegend(.hidden)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func emptyColumn(_ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            Text(text).font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    static func hm(_ m: Int) -> String { m >= 60 ? "\(m / 60)h \(m % 60)m" : "\(m)m" }
+    static func clock(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
+    /// Average clock time across nights, measured from noon so times either side of midnight average sensibly.
+    static func avgClock(_ ds: [Date]) -> String {
+        let c = Calendar.current
+        let mins = ds.map { d -> Int in
+            let k = c.dateComponents([.hour, .minute], from: d)
+            return ((k.hour! + 12) % 24) * 60 + k.minute!                   // minutes since noon
+        }
+        let a = (mins.reduce(0, +) + mins.count / 2) / mins.count
+        let t = c.date(bySettingHour: ((a / 60) + 12) % 24, minute: a % 60, second: 0, of: Date())!
+        return clock(t)
     }
 
     static func stageRow(_ s: Int) -> Int {
