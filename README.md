@@ -10,7 +10,7 @@ which speaks the "QC Wireless" BLE protocol. It works without the phone app.
 - Downloads the band's stored history every 10 minutes: steps (15-min slots), heart-rate log,
   hourly SpO2 and sleep — saved to a local SQLite database
 - 7-day history charts, all on one screen
-- Sets the band's time and heart-rate logging interval (20 min) on every connect
+- Sets the band's time and heart-rate logging interval (5 min) on every connect
 - Move reminders: a macOS notification after 60 minutes without steps while the band is worn
   (not between 11 PM and 7 AM), toggled from the header
 - Opens at login

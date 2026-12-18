@@ -132,7 +132,7 @@ final class BLEManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     private var logHandle: FileHandle?
     var commandTimer: Timer?
     /// How often the band records heart rate on its own (minutes), for history while disconnected.
-    static let hrLogInterval = 20
+    static let hrLogInterval = 5
 
     /// The only device this app will ever connect to.
     static let targetName = "PBL Qore_EB01"
