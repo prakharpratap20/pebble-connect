@@ -67,7 +67,9 @@ final class BLEManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     @Published var state: CBManagerState = .unknown
     @Published var isScanning = false
     @Published var devices: [UUID: DiscoveredDevice] = [:]
-    @Published var connected: CBPeripheral?
+    @Published var connected: CBPeripheral? { didSet { keepAwake?.bandConnected = connected != nil } }
+    /// Holds off idle sleep while connected on mains power, so live heart rate keeps flowing.
+    private var keepAwake: KeepAwake?
     @Published var connectionStatus = "Not connected"
     @Published var services: [CBService] = []
     @Published var values: [ObjectIdentifier: Data] = [:]
@@ -163,6 +165,7 @@ final class BLEManager: NSObject, ObservableObject, CBCentralManagerDelegate, CB
 
     override init() {
         super.init()
+        keepAwake = KeepAwake(log: { [weak self] in self?.addLog($0) })
         openLogFile()
         latestSpO2 = store.latestSpO2()
         batteryReadings = store.batteryReadings(since: Date().addingTimeInterval(-48 * 3600))

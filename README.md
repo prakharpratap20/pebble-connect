@@ -11,6 +11,7 @@ which speaks the "QC Wireless" BLE protocol. It works without the phone app.
   hourly SpO2 and sleep — saved to a local SQLite database
 - 7-day history charts, all on one screen
 - Sets the band's time and heart-rate logging interval (5 min) on every connect
+- Keeps the Mac from idle-sleeping while the band is connected and the Mac is plugged in, so live heart rate continues overnight (on battery it sleeps as usual)
 - Move reminders: a macOS notification after 60 minutes without steps while the band is worn
   (not between 11 PM and 7 AM), toggled from the header
 - Opens at login
